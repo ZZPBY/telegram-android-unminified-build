@@ -75,6 +75,59 @@
 > **不是** Telegram 官方发布签名，因此：与官方版签名不同，覆盖安装官方版会失败（需先卸载）；
 > 本仓库各版本之间签名一致，可原地升级。
 
+## 签名信息（APK 签名）
+
+本仓库的 APK 使用 **Telegram 官方源码仓库自带的示例 keystore** 签名：
+`TMessagesProj/config/release.keystore`（上游 README 说明它是 reproducible build 用的 dummy key），
+**不是** Telegram 官方发布签名。
+
+| 项目 | 值 |
+|---|---|
+| keystore 文件 | [`TMessagesProj/config/release.keystore`](TMessagesProj/config/release.keystore)（2623 字节） |
+| keystore SHA-256 | `BA3AF4E036610BBA45715B16C3FBF1EFDDFBD5731C5F5EB0BFBEEA18996D3E9C` |
+| Store 密码 | `android`（`gradle.properties` 的 `RELEASE_STORE_PASSWORD`） |
+| Key 别名 | `androidkey`（`RELEASE_KEY_ALIAS`） |
+| Key 密码 | `android`（`RELEASE_KEY_PASSWORD`） |
+| 密钥算法 | RSA 2048 / SHA256withRSA |
+| 证书 DN | `CN=Android Developer, OU=Telegram, O=Telegram, L=Unknown, ST=Unknown, C=Unknown` |
+| 证书 SHA-256 | `A0:8D:7D:C3:23:DD:F7:1E:F3:20:19:44:39:7E:0D:3C:CE:7D:40:84:72:63:E1:1F:32:8B:68:BB:E1:92:29:AB` |
+| APK 签名方案 | v1（JAR）+ v2（APK Signature Scheme v2） |
+
+签名配置在三个 app 模块（`TMessagesProj_App` / `TMessagesProj_AppStandalone` /
+`TMessagesProj_AppHuawei`）的 `build.gradle` 中：
+
+```groovy
+signingConfigs {
+    release {
+        storeFile file("../TMessagesProj/config/release.keystore")
+        storePassword RELEASE_STORE_PASSWORD
+        keyAlias RELEASE_KEY_ALIAS
+        keyPassword RELEASE_KEY_PASSWORD
+    }
+}
+```
+
+### 如何校验
+
+```bash
+# 1) 校验 APK 的签名证书：应输出 A0:8D:7D:C3:…:29:AB
+apksigner verify --print-certs telegram-13.4.4-7407-arm64.apk
+
+# 2) 校验仓库内 keystore 的证书：应与上面一致
+keytool -list -v -keystore TMessagesProj/config/release.keystore -storepass android
+```
+
+### 说明与注意事项
+
+- 该 keystore 与上游仓库中的文件**逐字节一致**（SHA-256 相同），本仓库没有改动过它；
+- 它是官方公开的示例密钥（口令也公开写在 `gradle.properties` 里），**任何人都可以用它签名**。
+  它只能保证「本仓库构建出的包签名一致、彼此可覆盖升级」，**不能证明来自 Telegram 官方**，
+  请勿用它冒充官方客户端；
+- 与官方 APK 签名不同，因此不能覆盖安装官方版（需先卸载）；本仓库各版本之间可以原地升级；
+- 如果要换成自己的私有 keystore：替换 `TMessagesProj/config/release.keystore`，并同步修改
+  `gradle.properties` 里的三个口令（或改为 Actions Secrets 注入）。注意：**签名一变，
+  已发布版本就无法覆盖升级**，用户需要卸载重装。
+
 ## 下载
 
 - Releases 页面：<https://github.com/ZZPBY/telegram-android-unminified-build/releases>
