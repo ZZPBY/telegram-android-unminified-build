@@ -3,7 +3,8 @@
 # 自动化链路（完全内置于本工作流，不再依赖外部 Worker）：
 #   schedule（每 3 小时）→ 读取上游 TelegramMessenger/Telegram-Android 的 master tip
 #   → 调用 merge-upstream 同步本 fork：有新提交时自动合并，没有则跳过
-#   → 版本守卫判断该版本是否已完整发布（Release 含 3 个 APK + latest.json）
+#   → 版本守卫只认版本号（gradle.properties 的 APP_VERSION_NAME/CODE）：该版本 Release
+#     已完整（3 个 APK + latest.json）就跳过；同版本内上游再提交不重建，需要时手动触发
 #   → 未发布则构建 arm64-v8a 无混淆 APK → 发布 Release 并输出客户端更新清单 latest.json
 #
 # 同时保留两种触发方式：
@@ -166,7 +167,6 @@ jobs:
         id: guard
         env:
           GH_TOKEN: ${{ github.token }}
-          UPDATE_DETECTED: ${{ steps.sync.outputs.update }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] || [ "$GITHUB_REF_TYPE" = "tag" ]; then
             echo "手动触发 → 总是构建（绕过版本守卫）"
@@ -177,7 +177,9 @@ jobs:
           VC="$(grep -m1 '^APP_VERSION_CODE=' gradle.properties | cut -d= -f2-)"
           TAG="v${VN}.${VC}"
           # 守卫只计数 APK 和 latest.json。草稿或资产不足时允许重新构建。
-          # 手动运行绕过守卫，版本 tag 不区分 ABI。
+          # 唯一判据是版本号：该版本的正式 Release 资产齐全即跳过，不再看「上游是否有新提交」。
+          # 同版本内的上游提交如需出包，用 workflow_dispatch 手动触发（手动运行绕过守卫）。
+          # 版本 tag 不区分 ABI。
           err=/tmp/rel.err
           row="$(gh release view "$TAG" --json isDraft,assets \
                  --jq '[.isDraft,
@@ -193,14 +195,8 @@ jobs:
             fi
           fi
           if [ "$is_draft" = "false" ] && [ "${n_apk:-0}" -ge 3 ] && [ "${has_json:-0}" -ge 1 ]; then
-            if [ "${UPDATE_DETECTED:-false}" = "true" ]; then
-              # 上游有新提交但版本号未变（极少见）：仍按“检测到更新”重建，覆盖同名资产。
-              echo "${TAG} 已有完整 Release，但本次检测到上游新提交 → 重新构建并覆盖同名资产"
-              echo "should_build=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "${TAG} 已正式发布且资产完整（${n_apk} 个 APK + latest.json）→ 跳过构建"
-              echo "should_build=false" >> "$GITHUB_OUTPUT"
-            fi
+            echo "${TAG} 已正式发布且资产完整（${n_apk} 个 APK + latest.json）→ 跳过构建（版本号未变）"
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
           else
             echo "${TAG} 需要构建（Release=${row:-不存在}）→ 触发"
             echo "should_build=true" >> "$GITHUB_OUTPUT"
